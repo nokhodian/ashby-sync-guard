@@ -1,0 +1,53 @@
+SIMULATED server, made-up records, fake clock. This is not Ashby.
+
+1. First sync of 7 records, 2 per page
+  full sync (first sync with these filters): 4 page(s), 0 removed
+  requests sent: 4
+  reader sees 7 records, same as the source
+
+2. One record changes: incremental sync
+  incremental sync (sync token stored): 1 page(s), 0 removed
+  requests sent: 1
+  reader sees 7 records, same as the source
+
+3. Five records change. The process is killed after saving 1 page
+  child process ended by SIGKILL
+  reader sees 7 records, behind the source
+  unfinished incremental run, 1 page(s) saved
+  The next process:
+  incremental sync (sync token stored): 3 page(s), 0 removed, resumed
+  requests sent: 2
+  reader sees 7 records, same as the source
+
+4. A record is deleted. The simulated incremental sync does not report it
+  incremental sync (sync token stored): 1 page(s), 0 removed
+  requests sent: 1
+  reader sees 7 records, behind the source
+
+5. 15 days pass: sync_token_expired. The full sync also finds the deletion
+  full sync (sync_token_expired): 3 page(s), 1 removed
+  requests sent: 4
+  reader sees 6 records, same as the source
+
+6. Too many changes: incremental_sync_too_large (limit lowered to 2 pages here)
+  full sync (incremental_sync_too_large): 3 page(s), 0 removed
+  requests sent: 6
+  reader sees 6 records, same as the source
+
+7. The server goes down: retries, then the circuit opens
+  TransientError: HTTP 503
+  requests sent: 4
+  reader sees 6 records, behind the source
+  unfinished incremental run, 0 page(s) saved
+  TransientError: HTTP 503
+  requests sent: 1
+  reader sees 6 records, behind the source
+  unfinished incremental run, 0 page(s) saved
+  CircuitOpenError: circuit open
+  requests sent: 0
+  reader sees 6 records, behind the source
+  unfinished incremental run, 0 page(s) saved
+  The server is back and the cooldown is over:
+  incremental sync (sync token stored): 1 page(s), 0 removed, resumed
+  requests sent: 1
+  reader sees 7 records, same as the source

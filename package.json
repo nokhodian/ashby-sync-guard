@@ -1,0 +1,20 @@
+{
+  "name": "ashby-sync-guard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Crash-safe incremental sync for Ashby list endpoints, into SQLite",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "test": "node --disable-warning=ExperimentalWarning --test --test-reporter=spec \"test/*.test.ts\"",
+    "typecheck": "tsc",
+    "demo": "node --disable-warning=ExperimentalWarning demo/run.ts",
+    "demo:job-board": "node --disable-warning=ExperimentalWarning demo/job-board.ts",
+    "cli": "node --disable-warning=ExperimentalWarning src/cli.ts"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "7.1.2"
+  }
+}
