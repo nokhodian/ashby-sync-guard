@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { Simulator } from '../src/simulator.ts'
-import { Store } from '../src/store.ts'
+import { RepeatedCursorError, Store } from '../src/store.ts'
 import { read, startSimulator, syncInChild, syncOnce, tempDb, testClient } from './helpers.ts'
 
 type Scenario = {
@@ -10,6 +10,8 @@ type Scenario = {
   commits: string[]
   /** Changes at the source after a first complete sync. Absent: the database starts empty. */
   change?: (sim: Simulator) => void
+  /** Start from a first full sync that died after two pages and whose cursor has expired since. */
+  expiredCursor?: boolean
 }
 
 const changeMany = (sim: Simulator) => {
@@ -44,6 +46,11 @@ const SCENARIOS: Scenario[] = [
       sim.maxIncrementalPages = 2
     },
   },
+  {
+    name: 'restart after an expired cursor',
+    commits: ['begin', 'page', 'page', 'page', 'publish'],
+    expiredCursor: true,
+  },
 ]
 
 async function prepare(t: TestContext, scenario: Scenario) {
@@ -55,6 +62,10 @@ async function prepare(t: TestContext, scenario: Scenario) {
     scenario.change(sim)
   } else {
     new Store(db).close()
+  }
+  if (scenario.expiredCursor) {
+    assert.equal(await syncInChild(db, url, 'after:3'), 'SIGKILL')
+    sim.advanceDays(15)
   }
   sim.requests.length = 0
   return { sim, url, db, client, before: published(db) }
@@ -96,6 +107,42 @@ for (const scenario of SCENARIOS) {
     await Promise.all(kills)
   })
 }
+
+test('killed at every commit point: a run discarded for a repeated cursor', { concurrency: 4 }, async (t) => {
+  const stuck: Scenario = {
+    name: 'repeated cursor',
+    commits: ['begin', 'page', 'discard'],
+    change: (sim) => {
+      changeMany(sim)
+      sim.stuckCursor = true
+    },
+  }
+  const reference = await prepare(t, stuck)
+  const points: string[] = []
+  const hook = (when: string, kind: string) => void points.push(`${when} ${kind}`)
+  await assert.rejects(syncOnce(reference.db, reference.client, { hook }), RepeatedCursorError)
+  assert.deepEqual(points, stuck.commits.flatMap((kind) => [`before ${kind}`, `after ${kind}`]))
+  assert.deepEqual(published(reference.db), reference.before)
+  reference.sim.stuckCursor = false
+  await syncOnce(reference.db, reference.client)
+  const finished = published(reference.db)
+  assert.notDeepEqual(finished, reference.before)
+
+  const kills = points.map((point, index) =>
+    t.test(`#${index + 1} ${point}`, async (t) => {
+      const { sim, url, db, client, before } = await prepare(t, stuck)
+      assert.equal(await syncInChild(db, url, String(index + 1)), 'SIGKILL')
+      assert.deepEqual(published(db), before)
+
+      // The server recovers. Whether or not the discard was saved, the next sync must finish.
+      sim.stuckCursor = false
+      await syncOnce(db, client)
+      assert.deepEqual(published(db), finished)
+      assert.equal(read(db).run, null)
+    }),
+  )
+  await Promise.all(kills)
+})
 
 test('a process killed after every single commit still finishes', async (t) => {
   const { sim, url } = await startSimulator(t, 7)

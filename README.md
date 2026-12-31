@@ -63,8 +63,8 @@ If the server returns a cursor it has already returned, the run is discarded ins
 
 ## What the tests cover
 
-- **Crashes.** A child process is killed with `SIGKILL` before and after every commit, and halfway through the publish. This is done in a first full sync, an incremental sync, and both fallbacks. Each time the records and the token must equal those of an uninterrupted run, and a reader must never see a mix.
-- **Tokens and cursors.** Expiry before and in the middle of a sync, the refusal at 100 pages, an expired cursor.
+- **Crashes.** A child process is killed with `SIGKILL` before and after every commit, and halfway through the publish. This is done in a first full sync, an incremental sync, both fallbacks, a restart after an expired cursor, and a run that is discarded because of a repeated cursor. Each time the records and the token must equal those of an uninterrupted run, and a reader must never see a mix.
+- **Tokens and cursors.** Expiry before and in the middle of a sync, the refusal at 100 pages, an expired cursor, and the codes for an invalid token or cursor.
 - **Pages.** A page delivered twice, an empty page, a repeated cursor.
 - **A failing server.** 500, 503, 429, dropped connections, no answer, a body that is not JSON, and the breaker opening, probing and closing.
 - **Stale records.** They stay after an incremental sync and an unfinished full pass, and go after a complete one.

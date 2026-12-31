@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { statSync } from 'node:fs'
 import { test } from 'node:test'
-import { ConcurrentSyncError, RepeatedCursorError } from '../src/store.ts'
-import { read, startSimulator, syncOnce, tempDb, testClient } from './helpers.ts'
+import { ApiError } from '../src/client.ts'
+import { ConcurrentSyncError, RepeatedCursorError, Store } from '../src/store.ts'
+import { sync } from '../src/sync.ts'
+import { PAGE_SIZE, read, RESOURCE, startSimulator, syncOnce, tempDb, testClient } from './helpers.ts'
 
 const sentToken = (body: Record<string, unknown>) => 'syncToken' in body
 const sentCursor = (body: Record<string, unknown>) => 'cursor' in body
@@ -88,6 +90,37 @@ test('cursor expired after a long stop: same sync again from the first page', as
   assert.deepEqual([result.mode, result.restarts, result.pages], ['full', ['next_cursor_expired'], 4])
   assert.deepEqual(read(db).records, sim.expected())
 })
+
+for (const [code, mode] of [
+  ['sync_token_invalid', 'full'],
+  ['cursor_invalid', 'incremental'],
+  ['invalid_next_cursor', 'incremental'],
+] as const) {
+  test(`${code} in the middle of an incremental sync: ${mode} sync from the first page`, async (t) => {
+    const { sim, url } = await startSimulator(t, 7)
+    const db = tempDb()
+    const client = testClient(url)
+    await syncOnce(db, client)
+    for (const i of [1, 3, 5]) sim.put(`c${i}`, `Candidate ${i} changed`)
+
+    const sent: Record<string, unknown>[] = []
+    const store = new Store(db)
+    t.after(() => store.close())
+    const result = await sync(
+      store,
+      RESOURCE,
+      (body) => {
+        sent.push(body)
+        if (sent.length === 2) throw new ApiError(code, 'refused by the test')
+        return client.list('candidate.list', body)
+      },
+      { limit: PAGE_SIZE },
+    )
+    assert.deepEqual([result.mode, result.restarts], [mode, [code]])
+    assert.deepEqual([sentCursor(sent[1]!), sentCursor(sent[2]!), sentToken(sent[2]!)], [true, false, mode === 'incremental'])
+    assert.deepEqual(read(db).records, sim.expected())
+  })
+}
 
 test('a page delivered twice and an empty page in the middle change nothing', async (t) => {
   const { sim, url } = await startSimulator(t, 7)
